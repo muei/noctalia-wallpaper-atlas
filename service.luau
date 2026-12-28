@@ -2,6 +2,7 @@
 local bing = require("./providers/bing.luau")
 local providers = { bing = bing }
 local provider = providers[noctalia.getConfig("source")] or bing
+local sourceId = noctalia.getConfig("source") == "local" and "local" or "bing"
 local market = bing.market(noctalia.getConfig("market"))
 local root = noctalia.pluginDataDir()
 local items, selected = {}, 1
@@ -9,6 +10,7 @@ local listing, applying = false, false
 local generation = 0
 local previews = {}
 local previewPending = {}
+local previewQueue, previewActive = {}, 0
 
 local function status(kind, message)
   noctalia.state.set("status", { kind = kind, message = message or "" })
@@ -28,6 +30,7 @@ local function validFile(path)
 end
 
 local function savedPath(item)
+  if item.source == "local" then return item.path end
   local dir = saveDirectory()
   return dir and (dir .. item.source .. "-" .. item.id .. ".jpg") or nil
 end
@@ -54,14 +57,15 @@ local function publish()
     end
   end
   noctalia.state.set("catalog", {
-    items = items, selected = selected, source = provider.label,
+    items = items, selected = selected, source = sourceId == "local" and noctalia.tr("source.local") or provider.label,
+    sourceId = sourceId,
     directory = saveDirectory() or "", saved = saved, current = current,
   })
 end
 
-local function preview()
-  local item = items[selected]
-  if not item or not root then return end
+local pumpPreviews
+local function preview(item)
+  if not item or item.source == "local" or not root then return end
   local path = root .. "/preview-" .. item.id .. ".jpg"
   if validFile(path) then
     previews[item.id] = path
@@ -71,9 +75,11 @@ local function preview()
   local id, token = item.id, generation
   if previewPending[id] == token then return end
   previewPending[id] = token
+  previewActive = previewActive + 1
   local part = path .. "." .. token .. ".part"
   local accepted = noctalia.download(item.thumbnailUrl, part, function(ok)
     if token ~= generation then noctalia.removeFile(part); return end
+    previewActive = previewActive - 1
     previewPending[id] = nil
     if ok and validFile(part) and noctalia.renameFile(part, path) then
       previews[id] = path
@@ -84,20 +90,77 @@ local function preview()
         status("error", noctalia.tr("error.preview"))
       end
     end
+    pumpPreviews()
   end)
   if not accepted then
+    previewActive = previewActive - 1
     previewPending[id] = nil
     if not applying and not listing then status("error", noctalia.tr("error.preview")) end
   end
 end
 
+pumpPreviews = function()
+  while previewActive < 3 and #previewQueue > 0 do
+    preview(table.remove(previewQueue, 1))
+  end
+end
+
+local function queuePreviews()
+  previewQueue = {}
+  if sourceId == "local" then return end
+  if items[selected] then previewQueue[#previewQueue + 1] = items[selected] end
+  for i, item in ipairs(items) do
+    if i ~= selected then previewQueue[#previewQueue + 1] = item end
+  end
+  pumpPreviews()
+end
+
+local function resetRequests()
+  generation = generation + 1
+  previewQueue, previewActive, previewPending = {}, 0, {}
+end
+
+local function acceptItems(nextItems, oldId)
+  local oldIndex = selected
+  items, selected = nextItems, math.max(1, math.min(oldIndex, #nextItems))
+  for i, item in ipairs(items) do if item.id == oldId then selected = i end end
+  publish()
+  status("ready", noctalia.tr(#items == 0 and "panel.empty" or "status.ready"))
+  queuePreviews()
+end
+
+local function scanLocal(token, oldId)
+  local dir = saveDirectory()
+  if not dir then listing = false; status("error", noctalia.tr("error.directory")); return end
+  local accepted = noctalia.runAsync({ "sh", noctalia.pluginDir() .. "/scripts/list-local.sh", dir }, function(result)
+    if token ~= generation then return end
+    listing = false
+    if result.exitCode ~= 0 or result.stdoutTruncated then
+      status("error", noctalia.tr("error.local")); return
+    end
+    local nextItems = {}
+    for path in (result.stdout or ""):gmatch("([^%z]+)%z") do
+      local name = path:match("([^/]+)$")
+      if name and validFile(path) then
+        nextItems[#nextItems + 1] = { id = "local:" .. name, source = "local", title = name,
+          path = path, credit = "", date = "", link = "" }
+      end
+    end
+    table.sort(nextItems, function(a, b) return a.title:lower() < b.title:lower() end)
+    acceptItems(nextItems, oldId)
+    noctalia.log("Local catalog ready: " .. #items .. " images")
+  end, 10000)
+  if not accepted then listing = false; status("error", noctalia.tr("error.local")) end
+end
+
 local function refresh()
   if listing or applying then return end
   listing = true
-  generation = generation + 1
+  resetRequests()
   local token = generation
   local oldId = items[selected] and items[selected].id
   status("loading", noctalia.tr("status.loading"))
+  if sourceId == "local" then scanLocal(token, oldId); return end
   local accepted = noctalia.http({ url = provider.listUrl(market) }, function(res)
     if token ~= generation then return end
     listing = false
@@ -108,12 +171,8 @@ local function refresh()
     local data = noctalia.json.decode(res.body)
     local nextItems, err = provider.parse(data)
     if not nextItems then status("error", err); return end
-    items, selected = nextItems, 1
-    for i, item in ipairs(items) do if item.id == oldId then selected = i end end
-    publish()
+    acceptItems(nextItems, oldId)
     noctalia.log("Catalog ready: " .. #items .. " images; selected " .. selected)
-    status("ready", noctalia.tr("status.ready"))
-    preview() -- Thumbnail only: refresh NEVER applies or downloads originals.
   end)
   if not accepted then
     listing = false
@@ -126,14 +185,36 @@ local function move(delta)
   selected = ((selected - 1 + delta) % #items) + 1
   publish()
   noctalia.log("Browsing " .. selected .. "/" .. #items .. " (wallpaper unchanged)")
-  preview() -- Browsing NEVER changes the desktop wallpaper.
+  queuePreviews() -- Browsing NEVER changes the desktop wallpaper.
+end
+
+local function selectImage(id)
+  if applying or listing then return end
+  for i, item in ipairs(items) do
+    if item.id == id then selected = i; publish(); queuePreviews(); return end
+  end
+end
+
+local function switchSource(id)
+  if applying or listing or (id ~= "local" and id ~= "bing") or id == sourceId then return end
+  resetRequests()
+  sourceId = id
+  items, selected = {}, 1
+  publish()
+  refresh()
 end
 
 local function save(applyAfter)
-  if applying or listing or not root or not items[selected] then return end
+  if applying or listing or not items[selected] then return end
   applying = true
   local item = items[selected]
   local path = savedPath(item)
+  if item.source == "local" then
+    applying = false
+    if not validFile(path) then status("error", noctalia.tr("error.missing")); publish(); return end
+    if applyAfter then noctalia.setWallpaper(path); publish(); status("applied", noctalia.tr("status.applied")) end
+    return
+  end
   if not path then
     applying = false
     status("error", noctalia.tr("error.directory"))
@@ -199,7 +280,8 @@ local function trash(payload)
     if token ~= generation then return end
     applying = false
     publish()
-    if result.exitCode == 0 then status("ready", noctalia.tr("status.deleted"))
+    if result.exitCode == 0 then
+      if sourceId == "local" then refresh() else status("ready", noctalia.tr("status.deleted")) end
     else status("error", noctalia.tr("error.trash")) end
   end, 10000)
   if not accepted then applying = false; status("error", noctalia.tr("error.trash")) end
@@ -213,13 +295,16 @@ function onIpc(event, payload)
   elseif event == "apply" then save(true)
   elseif event == "inspect" then publish()
   elseif event == "trash" then trash(payload)
+  elseif event == "select" then selectImage(payload)
+  elseif event == "source" then switchSource(payload)
   end
 end
 
 -- Settings changes invalidate callbacks; never apply an old market's image.
 function onConfigChanged()
-  generation = generation + 1
+  resetRequests()
   provider = providers[noctalia.getConfig("source")] or bing
+  sourceId = noctalia.getConfig("source") == "local" and "local" or "bing"
   market = bing.market(noctalia.getConfig("market"))
   items, selected, previews = {}, 1, {}
   previewPending = {}
@@ -232,4 +317,4 @@ end
 noctalia.setUpdateInterval(3600000)
 function update() end -- Manual refresh only; no timed wallpaper changes.
 publish()
-if root then refresh() else status("error", noctalia.tr("error.cache")) end
+if root or sourceId == "local" then refresh() else status("error", noctalia.tr("error.cache")) end

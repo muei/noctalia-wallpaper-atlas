@@ -3,14 +3,24 @@
 An independent Noctalia community plugin: browse wallpaper sources without
 confusing refreshing the catalog with replacing the wallpaper.
 
-Plugin ID: `muei/wallpaper-atlas`. First source: Bing (up to eight recent images).
+Plugin ID: `muei/wallpaper-atlas`. Sources: Local and Bing (up to eight recent images).
 Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
 `gio`, `realpath`, `dirname`, and `sh` for safe trash operations.
 
 ## Behavior
 
 - **Refresh list** requests recent metadata and the selected thumbnail only.
-- **Previous / Next** browse the catalog, wrapping at the ends; they never apply.
+- A native toolbar, filter input, Local/Bing source buttons, scrolling three-column
+  thumbnail grid and fixed selection footer follow Noctalia's Wallpaper/Wallhaven
+  design. Selected thumbnails have a primary-color border. Click only selects;
+  **Apply** is explicit. The footer shows title, credit/date or path and file state.
+- **Local** scans regular images directly in the save directory, sorts by name,
+  and offers Apply/Delete without a Download button. It skips subdirectories,
+  file symlinks, empty files and non-image extensions. JPG/JPEG, PNG, WebP, GIF,
+  BMP, AVIF and TIFF are included; host decoder support determines rendering.
+- Source buttons change the current view without rewriting the default source
+  setting. Filtering is local and never sends search text to Bing. Refresh scans
+  Local or reloads Bing's recent metadata; it does not offer infinite random images.
 - **Download** saves UHD (1080p fallback) without changing wallpaper.
 - **Apply** reuses the saved original, or downloads it first, then calls
   Noctalia's native `setWallpaper`. The saved filename uses the source and
@@ -19,7 +29,9 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
 - **Delete…** asks for confirmation, then moves the saved selection to the
   system trash. It never deletes the online catalog entry or preview cache.
   Active wallpapers on any output, file symlinks, directories, and files outside
-  the save directory are refused. Trash failure has no permanent-delete fallback.
+  the save directory are refused. Local images need not have a plugin-generated
+  filename. Successful local deletion rescans the list. Trash failure has no
+  permanent-delete fallback.
 - There is no automatic rotation, no change on startup, and no infinite random
   Bing feed. Bing may ignore the requested market and return regional results.
 - English and Chinese UI. The panel's gear opens Noctalia's native plugin
@@ -31,7 +43,7 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
   Wallpaper configuration separately if you want the built-in picker to scan it.
 - Previews live in Noctalia's per-plugin `pluginDataDir`; saved originals go
   directly into the chosen wallpaper directory. Cache pruning and persistent
-  offline catalogs are not implemented in v0.2. Existing v0.1 originals in the
+  offline catalogs are not implemented in v0.3. Existing v0.1 originals in the
   private cache are left untouched and are not automatically migrated.
 - TLS verification stays enabled; no credentials or external downloader needed.
   Downloaded originals use a `.part` path and are renamed before applying.
@@ -68,6 +80,8 @@ Open without adding a bar widget:
 noctalia msg panel-toggle muei/wallpaper-atlas:browser
 noctalia msg plugin muei/wallpaper-atlas:service all refresh
 noctalia msg plugin muei/wallpaper-atlas:service all next
+noctalia msg plugin muei/wallpaper-atlas:service all source local
+noctalia msg plugin muei/wallpaper-atlas:service all source bing
 noctalia msg settings-open-plugin muei/wallpaper-atlas
 ```
 
@@ -83,6 +97,10 @@ and sends fixed IPC actions. `widget.luau` only opens the browser.
 
 Future sources implement the same contract and are registered in the service;
 the panel does not depend on Bing response fields.
+
+Local uses a small POSIX-shell directory scanner through the native argv process
+API; NUL-delimited paths preserve spaces, quotes and newlines. No Python or Node
+service is needed. It scans the chosen directory, not the entire filesystem.
 
 The source intentionally uses the Lua-compatible subset of Luau, so offline
 tests run with Lua 5.5 and mocked Noctalia APIs. They cover URL validation,

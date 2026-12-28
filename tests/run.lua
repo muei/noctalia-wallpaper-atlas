@@ -77,7 +77,7 @@ end
 assert(loadfile("service.luau", "t", env))()
 assert(#http == 1 and #applied == 0)
 resolveList()
-assert(#downloads == 1 and downloads[1].url:find("640x360"))
+assert(#downloads == 2 and downloads[1].url:find("640x360"))
 finishDownload(1, true)
 assert(#applied == 0)
 env.onIpc("next")
@@ -188,21 +188,82 @@ env.onIpc("inspect")
 state.status = { kind = "ready", message = "ready" }
 assert(loadfile("panel.luau", "t", panelEnv))()
 panelEnv.onOpen()
-assert(tree.kind == "scroll")
+assert(tree.kind == "column")
 panelEnv.onSettings()
 assert(settingsOpened)
 panelEnv.onDelete()
-local foundConfirm = false
-for _, row in ipairs(tree.children) do
-  if row.kind == "label" and row.props.text:find("delete.confirm", 1, true) then foundConfirm = true end
+local function contains(node, predicate)
+  if predicate(node) then return true end
+  for _, child in ipairs(node.children or {}) do
+    if contains(child, predicate) then return true end
+  end
+  return false
 end
+local foundConfirm = contains(tree, function(row)
+  return row.kind == "label" and row.props.text:find("delete.confirm", 1, true)
+end)
 assert(foundConfirm)
 panelEnv.onCancelDelete()
 panelEnv.onConfirmDelete() -- cancelled confirmation cannot dispatch trash
-assert(type(commands) == "string")
+assert(type(commands) == "table" and commands[6] == "inspect")
 panelEnv.onDelete()
 panelEnv.onConfirmDelete()
 assert(type(commands) == "table" and commands[6] == "trash" and commands[7] == "confirmed")
 panelEnv.onCloseClicked()
 assert(closed)
 print("PASS: panel settings button, saved-state rendering, confirmation/cancel and safe trash dispatch")
+
+-- Local source uses a safe first-level directory scanner and never downloads.
+local localImage = "/pictures/my holiday.webp"
+files[localImage] = 100
+env.onIpc("source", "local")
+assert(state.catalog.sourceId == "local" and #http == 0)
+local scan = processes[#processes]
+assert(scan.args[2]:find("list%-local"))
+scan.cb({ exitCode = 0, stdout = localImage .. "\0", stdoutTruncated = false })
+assert(#state.catalog.items == 1 and state.catalog.items[1].title == "my holiday.webp")
+local localId = state.catalog.items[1].id
+assert(state.catalog.saved[localId] == localImage)
+env.onIpc("select", "untrusted-id")
+assert(state.catalog.selected == 1)
+local before = #applied
+env.onIpc("apply")
+assert(#applied == before + 1 and applied[#applied] == localImage and #downloads == 0)
+trashRequest = { id = localId, path = localImage }
+env.onIpc("trash", "trash")
+files[localImage] = nil
+processes[#processes].cb({ exitCode = 0 })
+processes[#processes].cb({ exitCode = 0, stdout = "", stdoutTruncated = false })
+assert(#state.catalog.items == 0)
+env.onIpc("source", "bing")
+resolveList()
+assert(state.catalog.sourceId == "bing" and #state.catalog.items == 2)
+print("PASS: local scan, stable selection, local apply without download, deletion refresh, switching back to Bing")
+
+panelEnv.onFilter("no matching title")
+assert(contains(tree, function(node) return node.kind == "label" and node.props.text == "panel.no_matches" end))
+assert(not contains(tree, function(node) return node.kind == "button" and node.props.onClick == "onApply" end))
+panelEnv.onFilter("")
+assert(contains(tree, function(node) return node.kind == "input" and node.props.key == "filter" end))
+assert(contains(tree, function(node) return node.kind == "image" and type(node.props.onClick) == "function" end))
+panelEnv.onLocal()
+assert(commands[6] == "source" and commands[7] == "local")
+panelEnv.onBing()
+assert(commands[7] == "bing")
+print("PASS: official-style grid, filtering, hidden-selection action safety, source tabs")
+
+for i = 3, 8 do
+  fixture.images[i] = { urlbase = "/th?id=OHR.Extra" .. i .. "_EN-US123", startdate = "20261228", title = "Extra " .. i }
+end
+env.onIpc("refresh")
+resolveList()
+assert(#downloads == 3)
+local completed = 0
+while #downloads > 0 do
+  assert(#downloads <= 3)
+  finishDownload(1, true)
+  completed = completed + 1
+  assert(completed <= 6)
+end
+assert(completed == 6)
+print("PASS: full-grid thumbnail queue is bounded to three requests and drains all images")

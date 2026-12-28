@@ -1,10 +1,10 @@
 id = "muei/wallpaper-atlas"
 name = "Wallpaper Atlas"
-version = "0.2.0"
+version = "0.3.0"
 plugin_api = 25
 author = "muei"
 license = "MIT"
-description = "Browse wallpaper sources, preview recent Bing images, and explicitly download and apply your selection."
+description = "Browse local and Bing wallpapers in a native thumbnail grid, download without duplicates, and safely manage saved images."
 icon = "photo"
 tags = ["wallpaper", "panel", "bar", "service"]
 dependencies = ["xdg-open", "gio", "realpath", "dirname", "sh"]
@@ -14,7 +14,10 @@ key = "source"
 type = "select"
 label_key = "settings.source"
 default = "bing"
-options = [{ value = "bing", label_key = "source.bing" }]
+options = [
+  { value = "bing", label_key = "source.bing" },
+  { value = "local", label_key = "source.local" },
+]
 
 [[setting]]
 key = "market"
@@ -37,8 +40,8 @@ entry = "service.luau"
 [[panel]]
 id = "browser"
 entry = "panel.luau"
-width = 620
-height = 580
+width = 760
+height = 680
 placement = "floating"
 open_near_click = true
 

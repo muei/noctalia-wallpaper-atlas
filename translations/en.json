@@ -1,6 +1,13 @@
 {
   "settings.source": "Wallpaper source",
   "source.bing": "Bing",
+  "source.local": "Local",
+  "panel.filter": "Filter images…",
+  "panel.empty": "No images. Refresh or choose another source.",
+  "panel.no_matches": "No matching images.",
+  "panel.select_image": "Select a thumbnail to apply or manage the image.",
+  "error.local": "Could not read the local wallpaper directory.",
+  "error.missing": "The local image no longer exists. Refresh the list.",
   "settings.market": "Bing market",
   "settings.market_hint": "Market code such as en-US or zh-CN; the provider may return a regional fallback.",
   "panel.recent": "Recent images · browsing does not change your wallpaper",

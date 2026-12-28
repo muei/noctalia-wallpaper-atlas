@@ -1,6 +1,13 @@
 {
   "settings.source": "壁纸来源",
   "source.bing": "Bing",
+  "source.local": "本地",
+  "panel.filter": "筛选图片…",
+  "panel.empty": "暂无图片，请刷新或选择其他来源。",
+  "panel.no_matches": "没有匹配的图片。",
+  "panel.select_image": "选择缩略图以应用或管理图片。",
+  "error.local": "无法读取本地壁纸目录。",
+  "error.missing": "本地图片已不存在，请刷新列表。",
   "settings.market": "Bing 地区",
   "settings.market_hint": "例如 en-US 或 zh-CN；接口可能返回地区回退结果。",
   "panel.recent": "近期图片 · 浏览不会更换桌面壁纸",

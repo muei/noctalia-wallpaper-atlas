@@ -42,4 +42,28 @@ with tempfile.TemporaryDirectory(prefix="atlas-trash-test-", dir="/tmp/opencode"
     assert run(symlink) != 0 and outside.exists() and not log.exists()
     assert run(images) != 0 and not log.exists()
     assert run(image, exit_code="1") != 0 and image.exists()
+    ordinary = images / "holiday.webp"
+    ordinary.write_bytes(b"ordinary image")
+    assert run(ordinary) == 0
+    unsupported = images / "notes.txt"
+    unsupported.write_text("not an image")
+    assert run(unsupported) != 0 and not log.exists()
+    nested = images / "nested"
+    nested.mkdir()
+    (nested / "hidden.jpg").write_bytes(b"nested")
+    (images / "empty.png").touch()
+    scanner = helper.with_name("list-local.sh")
+    result = subprocess.run(["sh", str(scanner), str(images)], capture_output=True)
+    assert result.returncode == 0
+    names = {Path(os.fsdecode(path)).name for path in result.stdout.split(b"\0") if path}
+    assert names == {image.name, ordinary.name}
+    odd = images / "quote' and\nnewline.PNG"
+    odd.write_bytes(b"odd name")
+    result = subprocess.run(["sh", str(scanner), str(images)], capture_output=True)
+    assert os.fsencode(str(odd)) in result.stdout.split(b"\0")
+    empty = root / "empty directory"
+    empty.mkdir()
+    result = subprocess.run(["sh", str(scanner), str(empty)], capture_output=True)
+    assert result.returncode == 0 and not result.stdout
     print("PASS: trash helper containment, symlinks, active-wallpaper aliases, safe argv, failure without deletion")
+    print("PASS: local scanner excludes symlinks/subdirectories/non-images/empty files and handles unusual names")

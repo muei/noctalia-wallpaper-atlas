@@ -9,7 +9,10 @@ shift 2
 directory=$(realpath -e -- "$directory")
 image=$(realpath -e -- "$image")
 [ "$(dirname -- "$image")" = "$directory" ] || exit 1
-case "${image##*/}" in bing-OHR.*.jpg) ;; *) exit 1 ;; esac
+case "$image" in
+  *.[jJ][pP][gG]|*.[jJ][pP][eE][gG]|*.[pP][nN][gG]|*.[wW][eE][bB][pP]|*.[gG][iI][fF]|*.[bB][mM][pP]|*.[aA][vV][iI][fF]|*.[tT][iI][fF]|*.[tT][iI][fF][fF]) ;;
+  *) exit 1 ;;
+esac
 for active in "$@"; do
   resolved=$(realpath -e -- "$active" 2>/dev/null || true)
   [ "$resolved" != "$image" ] || exit 1
