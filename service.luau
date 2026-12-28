@@ -44,12 +44,14 @@ local function preview()
       noctalia.state.set("previews", previews)
     else
       noctalia.removeFile(part)
-      status("error", noctalia.tr("error.preview"))
+      if not applying and not listing and items[selected] and items[selected].id == id then
+        status("error", noctalia.tr("error.preview"))
+      end
     end
   end)
   if not accepted then
     previewPending[id] = nil
-    status("error", noctalia.tr("error.preview"))
+    if not applying and not listing then status("error", noctalia.tr("error.preview")) end
   end
 end
 
@@ -73,6 +75,7 @@ local function refresh()
     items, selected = nextItems, 1
     for i, item in ipairs(items) do if item.id == oldId then selected = i end end
     publish()
+    noctalia.log("Catalog ready: " .. #items .. " images; selected " .. selected)
     status("ready", noctalia.tr("status.ready"))
     preview() -- Thumbnail only: refresh NEVER applies or downloads originals.
   end)
@@ -86,6 +89,7 @@ local function move(delta)
   if applying or listing or #items == 0 then return end
   selected = ((selected - 1 + delta) % #items) + 1
   publish()
+  noctalia.log("Browsing " .. selected .. "/" .. #items .. " (wallpaper unchanged)")
   preview() -- Browsing NEVER changes the desktop wallpaper.
 end
 

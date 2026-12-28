@@ -27,8 +27,21 @@ noctalia plugins lint .
 lua tests/run.lua
 ```
 
-Add the parent directory (`~/github/muei`) as a **path plugin source** in
-Noctalia's plugin settings, then enable `muei/wallpaper-atlas`. Keep the existing
+Use the official local data-directory drop-in for a single-plugin checkout:
+
+```sh
+mkdir -p ~/.local/share/noctalia/plugins
+ln -s ~/github/muei/noctalia-wallpaper-atlas ~/.local/share/noctalia/plugins/wallpaper-atlas
+noctalia msg config-reload
+noctalia msg plugins enable muei/wallpaper-atlas
+```
+
+The drop-in directory name must be `wallpaper-atlas` (the plugin ID suffix),
+not the repository name `noctalia-wallpaper-atlas`. For a multi-plugin **path
+source**, each plugin must likewise live in a subdirectory matching its ID
+suffix. Do not overwrite an existing drop-in; inspect it first.
+
+Keep the existing
 Daily Wallpaper plugin disabled while explicitly testing wallpaper application
 to prevent its automatic daily changes competing with this browser.
 
@@ -59,8 +72,10 @@ duplicate records, list refresh vs apply, wrapped navigation, original-cache
 reuse, UHD fallback, stale async callbacks and network failures. Tests never
 change real wallpapers, write actual cache images or call the network.
 
-Native panel rendering and live Noctalia module loading still require a manual
-local-plugin test; manifest lint and offline mocks are not that acceptance test.
+Local loading on Noctalia 5.8.0 has been verified: all three entries load,
+the service runs, panel IPC opens the browser, and Bing previews are cached.
+Visual layout and wallpaper application still need manual acceptance;
+manifest lint and offline mocks are not that acceptance test.
 
 ## License and image rights
 

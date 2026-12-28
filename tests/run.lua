@@ -34,6 +34,7 @@ env.noctalia = {
   getConfig = function(key) return key == "source" and "bing" or "en-US" end,
   pluginDataDir = function() return "/cache/atlas" end,
   tr = function(key) return key end,
+  log = function() end,
   state = { set = function(key, value) state[key] = value end },
   fileInfo = function(path) return files[path] and { size = files[path], isDir = false } end,
   removeFile = function(path) files[path] = nil; return true end,
