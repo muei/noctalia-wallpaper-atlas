@@ -5,7 +5,7 @@ confusing refreshing the catalog with replacing the wallpaper.
 
 Plugin ID: `muei/wallpaper-atlas`. Sources: Local and Bing (up to eight recent images).
 Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
-`gio`, `realpath`, `dirname`, and `sh` for safe trash operations.
+`realpath` for path guards. No shell helper or `gio` is required.
 
 ## Behavior
 
@@ -28,14 +28,15 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
   Noctalia's native `setWallpaper`. The saved filename uses the source and
   stable image ID, not a refresh timestamp; the same image is not downloaded
   again when already present. This is ID-based, not cross-provider pixel dedup.
-- **Delete…** asks for confirmation, then moves the saved selection to the
-  system trash. It never deletes the online catalog entry or preview cache.
+- **Delete…** asks for confirmation, then permanently deletes the saved image
+  through Noctalia's native `removeFile()` API. **This cannot be undone and does
+  not use the trash.** It never deletes the online catalog entry or preview cache.
   Active wallpapers on any output, file symlinks, directories, and files outside
   the save directory tree are refused. The disabled Delete button explains
   current-wallpaper protection in its tooltip and the footer; switch to another
   image first. Local images need not have a plugin-generated
-  filename. Successful local deletion rescans the list. Trash failure has no
-  permanent-delete fallback.
+  filename. Successful local deletion rescans the list; failures keep the image
+  listed and display the native error.
 - There is no automatic rotation, no change on startup, and no infinite random
   Bing feed. Bing may ignore the requested market and return regional results.
 - English and Chinese UI. The panel's gear opens Noctalia's native plugin
@@ -47,7 +48,7 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
   Wallpaper configuration separately if you want the built-in picker to scan it.
 - Previews live in Noctalia's per-plugin `pluginDataDir`; saved originals go
   directly into the chosen wallpaper directory. Cache pruning and persistent
-  offline catalogs are not implemented in v0.3. Existing v0.1 originals in the
+  offline catalogs are not implemented in v0.4. Existing v0.1 originals in the
   private cache are left untouched and are not automatically migrated.
 - TLS verification stays enabled; no credentials or external downloader needed.
   Downloaded originals use a `.part` path and are renamed before applying.
@@ -57,7 +58,6 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
 ```sh
 noctalia plugins lint .
 lua tests/run.lua
-python3 tests/trash_guard.py
 ```
 
 Use the official local data-directory drop-in for a single-plugin checkout:
@@ -109,22 +109,25 @@ APIs follow symlinks and do not expose canonical paths, so a direct argv
 Path checks are batched (64 entries maximum); NUL-delimited results preserve
 spaces, quotes and newlines. No shell parsing is used for browsing.
 
-The only remaining shell helper is `scripts/trash-image.sh`: it rechecks real
-paths, refuses symlink/current-wallpaper targets and calls `gio trash`, never
-`rm`. No Python or Node service is needed. Local browsing stays within the
+Deletion validates the confirmed ID/path and canonical directory boundary,
+rejects symlinks and current wallpapers, then calls native `removeFile()`.
+The former trash shell helper has been removed. No Python or Node service is
+needed. Local browsing stays within the
 configured save-directory tree rather than scanning the whole filesystem.
 
 The source intentionally uses the Lua-compatible subset of Luau, so offline
 tests run with Lua 5.5 and mocked Noctalia APIs. They cover URL validation,
 duplicate records, list refresh vs apply, wrapped navigation, original-cache
 reuse, UHD fallback, stale async callbacks, directory settings, confirmation
-  validation, folder navigation, current-wallpaper protection and network failures. The real trash
-helper is tested with a fake `gio`, including symlink and path-containment cases.
+validation, folder navigation, current-wallpaper protection, symlinks,
+permission failures, native deletion and network failures.
 Tests never
 change real wallpapers, write actual cache images or call the network.
 
 Local loading on Noctalia 5.8.0 has been verified: all three entries load,
 the service runs, panel IPC opens the browser, and Bing previews are cached.
+Native deletion has also passed a live IPC smoke test using a disposable image
+created specifically for the test; no existing user image was deleted.
 Visual layout and wallpaper application still need manual acceptance;
 manifest lint and offline mocks are not that acceptance test.
 

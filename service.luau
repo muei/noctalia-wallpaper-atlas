@@ -334,13 +334,16 @@ local function save(applyAfter)
   download(item.imageUrl, true)
 end
 
-local function trash(payload)
+local function deleteImage(payload)
   if applying or listing or not items[selected] then return end
   local request = noctalia.json.decode(payload or "")
   local item = items[selected]
   local path = savedPath(item)
   -- Confirmation is tied to the selected ID and exact path, not a mutable index.
-  if type(request) ~= "table" or request.id ~= item.id or request.path ~= path then return end
+  if type(request) ~= "table" or request.id ~= item.id or request.path ~= path then
+    status("error", noctalia.tr("error.confirmation"))
+    return
+  end
   if not path or not validFile(path) then publish(); return end
   local active = currentPaths()
   for _, wallpaper in ipairs(active) do
@@ -348,21 +351,34 @@ local function trash(payload)
   end
   applying = true
   status("deleting", noctalia.tr("status.deleting"))
-  local args = { "sh", noctalia.pluginDir() .. "/scripts/trash-image.sh", saveDirectory(), path }
+  local args = { "realpath", "-m", "-z", "--", saveDirectory(), path }
   for _, wallpaper in ipairs(active) do args[#args + 1] = wallpaper end
   local token = generation
   local accepted = noctalia.runAsync(args, function(result)
     if token ~= generation then return end
+    local resolved = nulPaths(result.stdout)
+    if result.exitCode ~= 0 or result.stdoutTruncated or #resolved ~= 2 + #active
+        or resolved[2] ~= path or not inside(resolved[1], resolved[2]) or resolved[1] == resolved[2] then
+      applying = false
+      status("error", noctalia.tr("error.delete"))
+      return
+    end
+    for i = 3, #resolved do
+      if resolved[i] == resolved[2] then applying = false; status("error", noctalia.tr("error.current")); return end
+    end
+    for _, wallpaper in ipairs(currentPaths()) do
+      if wallpaper == path then applying = false; status("error", noctalia.tr("error.current")); return end
+    end
+    local ok, err = false, nil
+    if validFile(path) then ok, err = noctalia.removeFile(path) end
     applying = false
     publish()
-    if result.exitCode == 0 then
+    if ok then
+      noctalia.log("Deleted image: " .. path)
       if sourceId == "local" then refresh() else status("ready", noctalia.tr("status.deleted")) end
-    else
-      local detail = (result.stderr or ""):match("([^\r\n]+)") or ""
-      status("error", noctalia.tr("error.trash") .. (detail ~= "" and (" " .. detail:sub(1, 180)) or ""))
-    end
+    else status("error", noctalia.tr("error.delete") .. (err and (" " .. err) or "")) end
   end, 10000)
-  if not accepted then applying = false; status("error", noctalia.tr("error.trash")) end
+  if not accepted then applying = false; status("error", noctalia.tr("error.delete")) end
 end
 
 function onIpc(event, payload)
@@ -372,7 +388,7 @@ function onIpc(event, payload)
   elseif event == "download" then save(false)
   elseif event == "apply" then save(true)
   elseif event == "inspect" then publish()
-  elseif event == "trash" then trash(payload)
+  elseif event == "delete" then deleteImage(payload)
   elseif event == "select" then selectImage(payload)
   elseif event == "source" then switchSource(payload)
   elseif event == "up" and sourceId == "local" and not applying and not listing and localDirectory and localRoot and localDirectory ~= localRoot then

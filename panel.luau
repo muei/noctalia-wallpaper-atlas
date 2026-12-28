@@ -135,7 +135,7 @@ function onDelete()
   if item and matches(item) and path then pendingDelete = { id = item.id, path = path }; render() end
 end
 function onConfirmDelete()
-  if pendingDelete then send("trash", noctalia.json.encode(pendingDelete)) end
+  if pendingDelete then send("delete", noctalia.json.encode(pendingDelete)) end
   pendingDelete = nil
   render()
 end

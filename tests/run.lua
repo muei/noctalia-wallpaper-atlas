@@ -29,6 +29,7 @@ print("PASS: provider validation, dates, deduplication, URL restrictions")
 local state, files, http, downloads, applied = {}, {}, {}, {}, {}
 local customDirectory, activePath, trashRequest = "", nil, nil
 local processes = {}
+local deleted, failDelete = {}, false
 local directories, resolvedPaths = {}, {}
 local nativeReads, maxGuardArgs = 0, 0
 local failNativeRead = false
@@ -58,8 +59,7 @@ env.noctalia = {
       cb({ exitCode = 0, stdout = output, stdoutTruncated = false })
       return true
     end
-    assert(args[1] == "sh" and args[2]:find("trash%-image"), "Only trash may use sh")
-    processes[#processes + 1] = { args = args, cb = cb }; return true
+    error("Unexpected process (no shell or gio allowed)")
   end,
   pluginDataDir = function() return "/cache/atlas" end,
   tr = function(key) return key end,
@@ -74,7 +74,11 @@ env.noctalia = {
     if directories[path] then return { size = 0, isDir = true } end
     return files[path] and { size = files[path], isDir = false }
   end,
-  removeFile = function(path) files[path] = nil; return true end,
+  removeFile = function(path)
+    if failDelete then return false, "Permission denied" end
+    if not path:find(".part", 1, true) then deleted[#deleted + 1] = path end
+    files[path] = nil; return true
+  end,
   renameFile = function(from, to) files[to], files[from] = files[from], nil; return true end,
   setWallpaper = function(path) applied[#applied + 1] = path end,
   setUpdateInterval = function() end,
@@ -164,20 +168,28 @@ env.onIpc("download")
 assert(#downloads == 0 and #applied == 2)
 activePath = path
 trashRequest = { id = item.id, path = path }
-env.onIpc("trash", "trash")
+env.onIpc("delete", "trash")
 assert(#processes == 0 and state.status.message == "error.current")
 activePath = nil
 trashRequest.path = "/outside/image.jpg"
-env.onIpc("trash", "trash")
+env.onIpc("delete", "trash")
 assert(#processes == 0)
 trashRequest.path = path
-env.onIpc("trash", "trash")
-assert(#processes == 1 and processes[1].args[4] == path)
-processes[1].cb({ exitCode = 1 })
+resolvedPaths[path] = "/outside/symlink.jpg"
+env.onIpc("delete", "trash")
+assert(#deleted == 0 and files[path])
+resolvedPaths[path] = nil
+activePath = "/alias/current.jpg"
+resolvedPaths[activePath] = path
+env.onIpc("delete", "trash")
+assert(#deleted == 0 and state.status.message == "error.current")
+activePath = nil
+failDelete = true
+env.onIpc("delete", "trash")
 assert(files[path] and state.status.kind == "error")
-env.onIpc("trash", "trash")
-files[path] = nil
-processes[2].cb({ exitCode = 0 })
+failDelete = false
+env.onIpc("delete", "trash")
+assert(#deleted == 1 and deleted[1] == path)
 assert(not state.catalog.saved[item.id])
 customDirectory = "~/wallpapers"
 env.onIpc("inspect")
@@ -185,7 +197,7 @@ assert(state.catalog.directory == "/home/test/wallpapers/")
 customDirectory = "relative/path"
 env.onIpc("download")
 assert(state.status.message == "error.directory")
-print("PASS: save without apply, deduplication, trash confirmation/path checks, current wallpaper protection, custom directory")
+print("PASS: save without apply, deduplication, native deletion, path/alias protection, permission failure, custom directory")
 
 -- Exercise panel callbacks and render state without opening a real panel.
 local tree, commands, settingsOpened, closed
@@ -229,14 +241,14 @@ local foundConfirm = contains(tree, function(row)
 end)
 assert(foundConfirm)
 panelEnv.onCancelDelete()
-panelEnv.onConfirmDelete() -- cancelled confirmation cannot dispatch trash
+panelEnv.onConfirmDelete() -- cancelled confirmation cannot dispatch deletion
 assert(type(commands) == "table" and commands[6] == "inspect")
 panelEnv.onDelete()
 panelEnv.onConfirmDelete()
-assert(type(commands) == "table" and commands[6] == "trash" and commands[7] == "confirmed")
+assert(type(commands) == "table" and commands[6] == "delete" and commands[7] == "confirmed")
 panelEnv.onCloseClicked()
 assert(closed)
-print("PASS: panel settings button, saved-state rendering, confirmation/cancel and safe trash dispatch")
+print("PASS: panel settings button, saved-state rendering, confirmation/cancel and native-delete dispatch")
 
 -- Local source uses a safe first-level directory scanner and never downloads.
 local localImage = "/pictures/my holiday.webp"
@@ -254,9 +266,8 @@ local before = #applied
 env.onIpc("apply")
 assert(#applied == before + 1 and applied[#applied] == localImage and #downloads == 0)
 trashRequest = { id = localId, path = localImage }
-env.onIpc("trash", "trash")
-files[localImage] = nil
-processes[#processes].cb({ exitCode = 0 })
+env.onIpc("delete", "trash")
+assert(not files[localImage])
 assert(#state.catalog.items == 0)
 directories["/pictures"] = { "daily-wallpaper" }
 directories["/pictures/daily-wallpaper"] = { "old.jpg" }
