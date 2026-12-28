@@ -1,0 +1,20 @@
+{
+  "settings.source": "壁纸来源",
+  "source.bing": "Bing",
+  "settings.market": "Bing 地区",
+  "settings.market_hint": "例如 en-US 或 zh-CN；接口可能返回地区回退结果。",
+  "panel.recent": "近期图片 · 浏览不会更换桌面壁纸",
+  "action.refresh": "刷新列表",
+  "action.previous": "上一张",
+  "action.next": "下一张",
+  "action.apply": "下载并应用",
+  "action.source": "来源",
+  "status.loading": "正在获取图片列表…",
+  "status.ready": "选择图片后，点击下载并应用。",
+  "status.downloading": "正在下载原图…",
+  "status.applied": "已应用壁纸。",
+  "error.list": "获取列表失败，请刷新重试。",
+  "error.preview": "预览暂不可用，仍可下载原图。",
+  "error.download": "壁纸下载失败，当前壁纸保持不变。",
+  "error.cache": "无法创建插件数据目录。"
+}

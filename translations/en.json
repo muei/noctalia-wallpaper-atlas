@@ -1,0 +1,20 @@
+{
+  "settings.source": "Wallpaper source",
+  "source.bing": "Bing",
+  "settings.market": "Bing market",
+  "settings.market_hint": "Market code such as en-US or zh-CN; the provider may return a regional fallback.",
+  "panel.recent": "Recent images · browsing does not change your wallpaper",
+  "action.refresh": "Refresh list",
+  "action.previous": "Previous",
+  "action.next": "Next",
+  "action.apply": "Download & apply",
+  "action.source": "Source",
+  "status.loading": "Fetching image list…",
+  "status.ready": "Choose an image, then download and apply it.",
+  "status.downloading": "Downloading original…",
+  "status.applied": "Wallpaper applied.",
+  "error.list": "Could not fetch image list. Refresh to retry.",
+  "error.preview": "Preview unavailable. The original can still be downloaded.",
+  "error.download": "Could not download wallpaper. Your wallpaper is unchanged.",
+  "error.cache": "Cannot create the plugin data directory."
+}

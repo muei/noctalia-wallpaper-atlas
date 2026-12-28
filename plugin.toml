@@ -1,0 +1,40 @@
+id = "muei/wallpaper-atlas"
+name = "Wallpaper Atlas"
+version = "0.1.0"
+plugin_api = 22
+author = "muei"
+license = "MIT"
+description = "Browse wallpaper sources, preview recent Bing images, and explicitly download and apply your selection."
+icon = "photo"
+tags = ["wallpaper", "panel", "bar", "service"]
+dependencies = ["xdg-open"]
+
+[[setting]]
+key = "source"
+type = "select"
+label_key = "settings.source"
+default = "bing"
+options = [{ value = "bing", label_key = "source.bing" }]
+
+[[setting]]
+key = "market"
+type = "string"
+label_key = "settings.market"
+description_key = "settings.market_hint"
+default = "en-US"
+
+[[service]]
+id = "service"
+entry = "service.luau"
+
+[[panel]]
+id = "browser"
+entry = "panel.luau"
+width = 620
+height = 580
+placement = "attached"
+open_near_click = true
+
+[[widget]]
+id = "widget"
+entry = "widget.luau"
