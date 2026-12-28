@@ -14,9 +14,11 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
   thumbnail grid and fixed selection footer follow Noctalia's Wallpaper/Wallhaven
   design. Selected thumbnails have a primary-color border. Click only selects;
   **Apply** is explicit. The footer shows title, credit/date or path and file state.
-- **Local** scans regular images directly in the save directory, sorts by name,
-  and offers Apply/Delete without a Download button. It skips subdirectories,
-  file symlinks, empty files and non-image extensions. JPG/JPEG, PNG, WebP, GIF,
+- **Local** lists folders and regular images in the current directory, sorts
+  folders first by name, and offers Apply/Delete without a Download button.
+  Click a folder to enter it; the up-arrow returns to its parent, stopping at
+  the save directory root. It skips symlinks, empty files and non-image extensions.
+  JPG/JPEG, PNG, WebP, GIF,
   BMP, AVIF and TIFF are included; host decoder support determines rendering.
 - Source buttons change the current view without rewriting the default source
   setting. Filtering is local and never sends search text to Bing. Refresh scans
@@ -29,7 +31,9 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
 - **Delete…** asks for confirmation, then moves the saved selection to the
   system trash. It never deletes the online catalog entry or preview cache.
   Active wallpapers on any output, file symlinks, directories, and files outside
-  the save directory are refused. Local images need not have a plugin-generated
+  the save directory tree are refused. The disabled Delete button explains
+  current-wallpaper protection in its tooltip and the footer; switch to another
+  image first. Local images need not have a plugin-generated
   filename. Successful local deletion rescans the list. Trash failure has no
   permanent-delete fallback.
 - There is no automatic rotation, no change on startup, and no infinite random
@@ -106,7 +110,7 @@ The source intentionally uses the Lua-compatible subset of Luau, so offline
 tests run with Lua 5.5 and mocked Noctalia APIs. They cover URL validation,
 duplicate records, list refresh vs apply, wrapped navigation, original-cache
 reuse, UHD fallback, stale async callbacks, directory settings, confirmation
-validation, current-wallpaper protection and network failures. The real trash
+  validation, folder navigation, current-wallpaper protection and network failures. The real trash
 helper is tested with a fake `gio`, including symlink and path-containment cases.
 Tests never
 change real wallpapers, write actual cache images or call the network.

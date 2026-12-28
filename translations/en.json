@@ -13,6 +13,7 @@
   "panel.recent": "Recent images · browsing does not change your wallpaper",
   "action.refresh": "Refresh list",
   "action.previous": "Previous",
+  "action.up": "Parent folder",
   "action.next": "Next",
   "action.apply": "Apply",
   "action.download": "Download",

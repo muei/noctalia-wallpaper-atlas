@@ -220,7 +220,7 @@ env.onIpc("source", "local")
 assert(state.catalog.sourceId == "local" and #http == 0)
 local scan = processes[#processes]
 assert(scan.args[2]:find("list%-local"))
-scan.cb({ exitCode = 0, stdout = localImage .. "\0", stdoutTruncated = false })
+scan.cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures\0image\0" .. localImage .. "\0", stdoutTruncated = false })
 assert(#state.catalog.items == 1 and state.catalog.items[1].title == "my holiday.webp")
 local localId = state.catalog.items[1].id
 assert(state.catalog.saved[localId] == localImage)
@@ -235,6 +235,18 @@ files[localImage] = nil
 processes[#processes].cb({ exitCode = 0 })
 processes[#processes].cb({ exitCode = 0, stdout = "", stdoutTruncated = false })
 assert(#state.catalog.items == 0)
+env.onIpc("refresh")
+processes[#processes].cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures\0folder\0/pictures/daily-wallpaper\0", stdoutTruncated = false })
+env.onIpc("select", state.catalog.items[1].id)
+assert(processes[#processes].args[4] == "/pictures/daily-wallpaper")
+local nestedImage = "/pictures/daily-wallpaper/old.jpg"
+files[nestedImage] = 100
+processes[#processes].cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures/daily-wallpaper\0image\0" .. nestedImage .. "\0", stdoutTruncated = false })
+assert(state.catalog.canGoUp and state.catalog.saved[state.catalog.items[1].id] == nestedImage)
+env.onIpc("up")
+assert(processes[#processes].args[4] == "/pictures")
+processes[#processes].cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures\0", stdoutTruncated = false })
+assert(not state.catalog.canGoUp)
 env.onIpc("source", "bing")
 resolveList()
 assert(state.catalog.sourceId == "bing" and #state.catalog.items == 2)

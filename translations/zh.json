@@ -13,6 +13,7 @@
   "panel.recent": "近期图片 · 浏览不会更换桌面壁纸",
   "action.refresh": "刷新列表",
   "action.previous": "上一张",
+  "action.up": "返回上级文件夹",
   "action.next": "下一张",
   "action.apply": "应用",
   "action.download": "下载",

@@ -11,6 +11,7 @@ local generation = 0
 local previews = {}
 local previewPending = {}
 local previewQueue, previewActive = {}, 0
+local localDirectory, localRoot
 
 local function status(kind, message)
   noctalia.state.set("status", { kind = kind, message = message or "" })
@@ -30,6 +31,7 @@ local function validFile(path)
 end
 
 local function savedPath(item)
+  if item.kind == "folder" then return nil end
   if item.source == "local" then return item.path end
   local dir = saveDirectory()
   return dir and (dir .. item.source .. "-" .. item.id .. ".jpg") or nil
@@ -59,7 +61,9 @@ local function publish()
   noctalia.state.set("catalog", {
     items = items, selected = selected, source = sourceId == "local" and noctalia.tr("source.local") or provider.label,
     sourceId = sourceId,
-    directory = saveDirectory() or "", saved = saved, current = current,
+    directory = sourceId == "local" and (localDirectory or saveDirectory() or "") or (saveDirectory() or ""),
+    canGoUp = sourceId == "local" and localDirectory ~= nil and localRoot ~= nil and localDirectory ~= localRoot,
+    saved = saved, current = current,
   })
 end
 
@@ -132,21 +136,29 @@ end
 local function scanLocal(token, oldId)
   local dir = saveDirectory()
   if not dir then listing = false; status("error", noctalia.tr("error.directory")); return end
-  local accepted = noctalia.runAsync({ "sh", noctalia.pluginDir() .. "/scripts/list-local.sh", dir }, function(result)
+  local accepted = noctalia.runAsync({ "sh", noctalia.pluginDir() .. "/scripts/list-local.sh", dir, localDirectory or dir }, function(result)
     if token ~= generation then return end
     listing = false
     if result.exitCode ~= 0 or result.stdoutTruncated then
       status("error", noctalia.tr("error.local")); return
     end
     local nextItems = {}
-    for path in (result.stdout or ""):gmatch("([^%z]+)%z") do
+    for kind, path in (result.stdout or ""):gmatch("([^%z]+)%z([^%z]+)%z") do
       local name = path:match("([^/]+)$")
-      if name and validFile(path) then
+      if kind == "root" then localRoot = path
+      elseif kind == "directory" then localDirectory = path
+      elseif kind == "folder" and name then
+        nextItems[#nextItems + 1] = { id = "folder:" .. path, source = "local", kind = "folder", title = name,
+          path = path, credit = "", date = "", link = "" }
+      elseif kind == "image" and name and validFile(path) then
         nextItems[#nextItems + 1] = { id = "local:" .. name, source = "local", title = name,
           path = path, credit = "", date = "", link = "" }
       end
     end
-    table.sort(nextItems, function(a, b) return a.title:lower() < b.title:lower() end)
+    table.sort(nextItems, function(a, b)
+      if (a.kind == "folder") ~= (b.kind == "folder") then return a.kind == "folder" end
+      return a.title:lower() < b.title:lower()
+    end)
     acceptItems(nextItems, oldId)
     noctalia.log("Local catalog ready: " .. #items .. " images")
   end, 10000)
@@ -191,7 +203,14 @@ end
 local function selectImage(id)
   if applying or listing then return end
   for i, item in ipairs(items) do
-    if item.id == id then selected = i; publish(); queuePreviews(); return end
+    if item.id == id then
+      if item.kind == "folder" then
+        localDirectory = item.path
+        selected = 1
+        refresh()
+      else selected = i; publish(); queuePreviews() end
+      return
+    end
   end
 end
 
@@ -199,6 +218,7 @@ local function switchSource(id)
   if applying or listing or (id ~= "local" and id ~= "bing") or id == sourceId then return end
   resetRequests()
   sourceId = id
+  localDirectory, localRoot = nil, nil
   items, selected = {}, 1
   publish()
   refresh()
@@ -208,6 +228,7 @@ local function save(applyAfter)
   if applying or listing or not items[selected] then return end
   applying = true
   local item = items[selected]
+  if item.kind == "folder" then applying = false; return end
   local path = savedPath(item)
   if item.source == "local" then
     applying = false
@@ -282,7 +303,10 @@ local function trash(payload)
     publish()
     if result.exitCode == 0 then
       if sourceId == "local" then refresh() else status("ready", noctalia.tr("status.deleted")) end
-    else status("error", noctalia.tr("error.trash")) end
+    else
+      local detail = (result.stderr or ""):match("([^\r\n]+)") or ""
+      status("error", noctalia.tr("error.trash") .. (detail ~= "" and (" " .. detail:sub(1, 180)) or ""))
+    end
   end, 10000)
   if not accepted then applying = false; status("error", noctalia.tr("error.trash")) end
 end
@@ -297,6 +321,11 @@ function onIpc(event, payload)
   elseif event == "trash" then trash(payload)
   elseif event == "select" then selectImage(payload)
   elseif event == "source" then switchSource(payload)
+  elseif event == "up" and sourceId == "local" and not applying and not listing and localDirectory and localRoot and localDirectory ~= localRoot then
+    localDirectory = localDirectory:match("^(.*)/[^/]+$")
+    if localDirectory == "" then localDirectory = "/" end
+    selected = 1
+    refresh()
   end
 end
 
@@ -305,6 +334,7 @@ function onConfigChanged()
   resetRequests()
   provider = providers[noctalia.getConfig("source")] or bing
   sourceId = noctalia.getConfig("source") == "local" and "local" or "bing"
+  localDirectory, localRoot = nil, nil
   market = bing.market(noctalia.getConfig("market"))
   items, selected, previews = {}, 1, {}
   previewPending = {}

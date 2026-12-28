@@ -50,13 +50,22 @@ with tempfile.TemporaryDirectory(prefix="atlas-trash-test-", dir="/tmp/opencode"
     assert run(unsupported) != 0 and not log.exists()
     nested = images / "nested"
     nested.mkdir()
-    (nested / "hidden.jpg").write_bytes(b"nested")
+    nested_image = nested / "hidden.jpg"
+    nested_image.write_bytes(b"nested")
+    assert run(nested_image) == 0
     (images / "empty.png").touch()
     scanner = helper.with_name("list-local.sh")
     result = subprocess.run(["sh", str(scanner), str(images)], capture_output=True)
     assert result.returncode == 0
-    names = {Path(os.fsdecode(path)).name for path in result.stdout.split(b"\0") if path}
+    fields = result.stdout.split(b"\0")[:-1]
+    records = list(zip(fields[::2], fields[1::2]))
+    names = {Path(os.fsdecode(path)).name for kind, path in records if kind == b"image"}
     assert names == {image.name, ordinary.name}
+    assert (b"folder", os.fsencode(str(nested))) in records
+    result = subprocess.run(["sh", str(scanner), str(images), str(nested)], capture_output=True)
+    assert result.returncode == 0 and os.fsencode(str(nested_image)) in result.stdout
+    result = subprocess.run(["sh", str(scanner), str(images), str(root)], capture_output=True)
+    assert result.returncode != 0
     odd = images / "quote' and\nnewline.PNG"
     odd.write_bytes(b"odd name")
     result = subprocess.run(["sh", str(scanner), str(images)], capture_output=True)
@@ -64,6 +73,6 @@ with tempfile.TemporaryDirectory(prefix="atlas-trash-test-", dir="/tmp/opencode"
     empty = root / "empty directory"
     empty.mkdir()
     result = subprocess.run(["sh", str(scanner), str(empty)], capture_output=True)
-    assert result.returncode == 0 and not result.stdout
+    assert result.returncode == 0 and b"image\0" not in result.stdout and b"folder\0" not in result.stdout
     print("PASS: trash helper containment, symlinks, active-wallpaper aliases, safe argv, failure without deletion")
-    print("PASS: local scanner excludes symlinks/subdirectories/non-images/empty files and handles unusual names")
+    print("PASS: local scanner lists folders, confines navigation, skips symlinks/non-images/empty files and handles unusual names")

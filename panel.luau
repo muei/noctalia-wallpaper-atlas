@@ -19,6 +19,7 @@ local function render()
   local previews = noctalia.state.get("previews") or {}
   if lastSource ~= catalog.sourceId then pendingDelete = nil; lastSource = catalog.sourceId end
   local item = catalog.items[catalog.selected]
+  if item and item.kind == "folder" then item = nil end
   if item and not matches(item) then item = nil end
   local busy = state.kind == "loading" or state.kind == "downloading" or state.kind == "deleting"
   local saved = item and (catalog.saved or {})[item.id]
@@ -38,7 +39,11 @@ local function render()
         onClick = function() pendingDelete = nil; send("select", id) end,
       }
       local thumbnail
-      if path then
+      if image.kind == "folder" then
+        thumbnail = ui.column({ key = "folder:" .. id, width = 220, height = 124,
+          fill = "surface_container", radius = 8, align = "center", justify = "center",
+          onClick = props.onClick }, { ui.glyph({ name = "folder", size = 44 }) })
+      elseif path then
         props.path, props.fit = path, "cover"
         thumbnail = ui.image(props)
       else
@@ -73,11 +78,13 @@ local function render()
       actions[#actions + 1] = ui.button({ text = noctalia.tr("action.download"), glyph = "download", enabled = not busy and not saved, controlSize = "sm", onClick = "onDownload" })
     end
     actions[#actions + 1] = ui.button({ text = noctalia.tr("action.apply"), variant = "primary", enabled = not busy, controlSize = "sm", onClick = "onApply" })
-    actions[#actions + 1] = ui.button({ text = noctalia.tr("action.delete"), enabled = not busy and saved ~= nil and not current, controlSize = "sm", onClick = "onDelete" })
+    actions[#actions + 1] = ui.button({ text = noctalia.tr("action.delete"), enabled = not busy and saved ~= nil and not current,
+      tooltip = noctalia.tr(current and "error.current" or "action.delete"), controlSize = "sm", onClick = "onDelete" })
     if item.link ~= "" then
       actions[#actions + 1] = ui.button({ glyph = "external-link", enabled = not busy, controlSize = "sm", tooltip = noctalia.tr("action.source"), onClick = "onSource" })
     end
     footer[#footer + 1] = ui.row({ gap = 8, align = "center" }, actions)
+    if current then footer[#footer + 1] = ui.label({ text = noctalia.tr("error.current"), fontSize = 12, color = "on_surface_variant" }) end
     if pendingDelete and pendingDelete.id == item.id and pendingDelete.path == saved then
       footer[#footer + 1] = ui.label({ text = noctalia.tr("delete.confirm") .. saved, maxWidth = 728, maxLines = 2 })
       footer[#footer + 1] = ui.row({ gap = 8 }, {
@@ -101,6 +108,8 @@ local function render()
     ui.row({ gap = 8, align = "center" }, {
       ui.button({ text = noctalia.tr("source.local"), selected = catalog.sourceId == "local", enabled = not busy, controlSize = "sm", onClick = "onLocal" }),
       ui.button({ text = "Bing", selected = catalog.sourceId == "bing", enabled = not busy, controlSize = "sm", onClick = "onBing" }),
+      ui.button({ glyph = "arrow-up", tooltip = noctalia.tr("action.up"), visible = catalog.sourceId == "local",
+        enabled = not busy and catalog.canGoUp == true, controlSize = "sm", onClick = "onUp" }),
       ui.label({ text = noctalia.tr("panel.directory") .. (catalog.directory or ""), maxWidth = 510, maxLines = 1, fontSize = 12, color = "on_surface_variant" }),
     }),
     ui.scroll({ key = "grid:" .. (catalog.sourceId or "bing"), flexGrow = 1, gap = 12 }, grid),
@@ -116,6 +125,7 @@ function onSettings() noctalia.openSettings() end
 function onRefresh() pendingDelete = nil; send("refresh") end
 function onLocal() pendingDelete = nil; send("source", "local") end
 function onBing() pendingDelete = nil; send("source", "bing") end
+function onUp() pendingDelete = nil; send("up") end
 function onApply() send("apply") end
 function onDownload() send("download") end
 function onDelete()
