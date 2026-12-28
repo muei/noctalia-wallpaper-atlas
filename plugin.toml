@@ -1,13 +1,13 @@
 id = "muei/wallpaper-atlas"
 name = "Wallpaper Atlas"
-version = "0.1.0"
-plugin_api = 22
+version = "0.2.0"
+plugin_api = 25
 author = "muei"
 license = "MIT"
 description = "Browse wallpaper sources, preview recent Bing images, and explicitly download and apply your selection."
 icon = "photo"
 tags = ["wallpaper", "panel", "bar", "service"]
-dependencies = ["xdg-open"]
+dependencies = ["xdg-open", "gio", "realpath", "dirname", "sh"]
 
 [[setting]]
 key = "source"
@@ -22,6 +22,13 @@ type = "string"
 label_key = "settings.market"
 description_key = "settings.market_hint"
 default = "en-US"
+
+[[setting]]
+key = "save_directory"
+type = "string"
+label_key = "settings.save_directory"
+description_key = "settings.save_directory_hint"
+default = ""
 
 [[service]]
 id = "service"

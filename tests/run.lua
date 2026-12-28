@@ -27,11 +27,23 @@ assert(bing.parse(evilLink)[1].link == "")
 print("PASS: provider validation, dates, deduplication, URL restrictions")
 
 local state, files, http, downloads, applied = {}, {}, {}, {}, {}
+local customDirectory, activePath, trashRequest = "", nil, nil
+local processes = {}
 local failHttpStart, failDownloadStart = false, false
 local env = setmetatable({}, { __index = _G })
 env.require = function(path) return assert(loadfile(path))() end
 env.noctalia = {
-  getConfig = function(key) return key == "source" and "bing" or "en-US" end,
+  getConfig = function(key)
+    if key == "save_directory" then return customDirectory end
+    return key == "source" and "bing" or "en-US"
+  end,
+  wallpaperDirectory = function() return "/pictures" end,
+  expandPath = function(path) return path:gsub("^~/", "/home/test/") end,
+  mkdirAll = function() return true end,
+  outputs = function() return { { name = "screen" } } end,
+  wallpaperPath = function() return activePath end,
+  pluginDir = function() return "/plugin" end,
+  runAsync = function(args, cb) processes[#processes + 1] = { args = args, cb = cb }; return true end,
   pluginDataDir = function() return "/cache/atlas" end,
   tr = function(key) return key end,
   log = function() end,
@@ -41,7 +53,10 @@ env.noctalia = {
   renameFile = function(from, to) files[to], files[from] = files[from], nil; return true end,
   setWallpaper = function(path) applied[#applied + 1] = path end,
   setUpdateInterval = function() end,
-  json = { decode = function(body) return body == "valid" and fixture or nil end },
+  json = { decode = function(body)
+    if body == "trash" then return trashRequest end
+    return body == "valid" and fixture or nil
+  end },
   http = function(req, cb)
     if failHttpStart then return false end
     http[#http + 1] = { req = req, cb = cb }; return true
@@ -84,7 +99,7 @@ assert(#downloads == 1)
 finishDownload(1, false)
 assert(#downloads == 1 and downloads[1].url:find("1920x1080"))
 finishDownload(1, true)
-assert(#applied == 1 and applied[1]:find("image%-"))
+assert(#applied == 1 and applied[1]:find("^/pictures/bing%-"))
 env.onIpc("apply")
 assert(#downloads == 0 and #applied == 2)
 print("PASS: explicit apply, duplicate prevention, UHD fallback, original cache reuse")
@@ -112,3 +127,82 @@ failDownloadStart = true
 env.onIpc("apply")
 assert(state.status.kind == "error")
 print("PASS: request/download failures retain catalog and existing wallpaper")
+
+failDownloadStart = false
+env.onIpc("download")
+finishDownload(1, true)
+assert(#applied == 2 and state.status.kind == "saved")
+local item = state.catalog.items[state.catalog.selected]
+local path = state.catalog.saved[item.id]
+assert(path)
+env.onIpc("download")
+assert(#downloads == 0 and #applied == 2)
+activePath = path
+trashRequest = { id = item.id, path = path }
+env.onIpc("trash", "trash")
+assert(#processes == 0 and state.status.message == "error.current")
+activePath = nil
+trashRequest.path = "/outside/image.jpg"
+env.onIpc("trash", "trash")
+assert(#processes == 0)
+trashRequest.path = path
+env.onIpc("trash", "trash")
+assert(#processes == 1 and processes[1].args[4] == path)
+processes[1].cb({ exitCode = 1 })
+assert(files[path] and state.status.kind == "error")
+env.onIpc("trash", "trash")
+files[path] = nil
+processes[2].cb({ exitCode = 0 })
+assert(not state.catalog.saved[item.id])
+customDirectory = "~/wallpapers"
+env.onIpc("inspect")
+assert(state.catalog.directory == "/home/test/wallpapers/")
+customDirectory = "relative/path"
+env.onIpc("download")
+assert(state.status.message == "error.directory")
+print("PASS: save without apply, deduplication, trash confirmation/path checks, current wallpaper protection, custom directory")
+
+-- Exercise panel callbacks and render state without opening a real panel.
+local tree, commands, settingsOpened, closed
+local panelEnv = setmetatable({}, { __index = _G })
+panelEnv.ui = setmetatable({}, { __index = function(_, kind)
+  return function(props, children) return { kind = kind, props = props, children = children } end
+end })
+panelEnv.panel = {
+  render = function(value) tree = value end,
+  close = function() closed = true end,
+}
+panelEnv.noctalia = {
+  tr = function(key) return key end,
+  runAsync = function(args) commands = args; return true end,
+  openSettings = function() settingsOpened = true end,
+  json = { encode = function(request) assert(request.id and request.path); return "confirmed" end },
+  state = {
+    get = function(key) return state[key] end,
+    watch = function() end,
+  },
+}
+customDirectory = ""
+files[path] = 100
+env.onIpc("inspect")
+state.status = { kind = "ready", message = "ready" }
+assert(loadfile("panel.luau", "t", panelEnv))()
+panelEnv.onOpen()
+assert(tree.kind == "scroll")
+panelEnv.onSettings()
+assert(settingsOpened)
+panelEnv.onDelete()
+local foundConfirm = false
+for _, row in ipairs(tree.children) do
+  if row.kind == "label" and row.props.text:find("delete.confirm", 1, true) then foundConfirm = true end
+end
+assert(foundConfirm)
+panelEnv.onCancelDelete()
+panelEnv.onConfirmDelete() -- cancelled confirmation cannot dispatch trash
+assert(type(commands) == "string")
+panelEnv.onDelete()
+panelEnv.onConfirmDelete()
+assert(type(commands) == "table" and commands[6] == "trash" and commands[7] == "confirmed")
+panelEnv.onCloseClicked()
+assert(closed)
+print("PASS: panel settings button, saved-state rendering, confirmation/cancel and safe trash dispatch")

@@ -14,13 +14,49 @@ local function status(kind, message)
   noctalia.state.set("status", { kind = kind, message = message or "" })
 end
 
-local function publish()
-  noctalia.state.set("catalog", { items = items, selected = selected, source = provider.label })
+local function saveDirectory()
+  local configured = noctalia.getConfig("save_directory") or ""
+  local value = configured ~= "" and configured or noctalia.wallpaperDirectory()
+  if type(value) ~= "string" or value == "" then return nil end
+  if value:sub(1, 1) ~= "/" and value:sub(1, 2) ~= "~/" then return nil end
+  return noctalia.expandPath(value):gsub("/+$", "") .. "/"
 end
 
 local function validFile(path)
   local info = noctalia.fileInfo(path)
   return info and not info.isDir and info.size > 0
+end
+
+local function savedPath(item)
+  local dir = saveDirectory()
+  return dir and (dir .. item.source .. "-" .. item.id .. ".jpg") or nil
+end
+
+local function currentPaths()
+  local paths = {}
+  for _, output in ipairs(noctalia.outputs()) do
+    local path = noctalia.wallpaperPath(output.name)
+    if type(path) == "string" and path ~= "" then paths[#paths + 1] = path end
+  end
+  return paths
+end
+
+local function publish()
+  local saved, current = {}, {}
+  local active = currentPaths()
+  for _, item in ipairs(items) do
+    local path = savedPath(item)
+    if path and validFile(path) then
+      saved[item.id] = path
+      for _, wallpaper in ipairs(active) do
+        if wallpaper == path then current[item.id] = true end
+      end
+    end
+  end
+  noctalia.state.set("catalog", {
+    items = items, selected = selected, source = provider.label,
+    directory = saveDirectory() or "", saved = saved, current = current,
+  })
 end
 
 local function preview()
@@ -93,18 +129,30 @@ local function move(delta)
   preview() -- Browsing NEVER changes the desktop wallpaper.
 end
 
-local function apply()
+local function save(applyAfter)
   if applying or listing or not root or not items[selected] then return end
   applying = true
   local item = items[selected]
-  local path = root .. "/image-" .. item.id .. ".jpg"
+  local path = savedPath(item)
+  if not path then
+    applying = false
+    status("error", noctalia.tr("error.directory"))
+    return
+  end
+  local ok = noctalia.mkdirAll(saveDirectory())
+  if not ok then
+    applying = false
+    status("error", noctalia.tr("error.directory"))
+    return
+  end
   local token = generation
   local part = path .. "." .. token .. ".part"
   local function finish()
     if token ~= generation then return end
     applying = false
-    noctalia.setWallpaper(path)
-    status("applied", noctalia.tr("status.applied"))
+    if applyAfter then noctalia.setWallpaper(path) end
+    publish()
+    status(applyAfter and "applied" or "saved", noctalia.tr(applyAfter and "status.applied" or "status.saved"))
   end
   if validFile(path) then finish(); return end
   status("downloading", noctalia.tr("status.downloading"))
@@ -130,11 +178,41 @@ local function apply()
   download(item.imageUrl, true)
 end
 
-function onIpc(event)
+local function trash(payload)
+  if applying or listing or not items[selected] then return end
+  local request = noctalia.json.decode(payload or "")
+  local item = items[selected]
+  local path = savedPath(item)
+  -- Confirmation is tied to the selected ID and exact path, not a mutable index.
+  if type(request) ~= "table" or request.id ~= item.id or request.path ~= path then return end
+  if not path or not validFile(path) then publish(); return end
+  local active = currentPaths()
+  for _, wallpaper in ipairs(active) do
+    if wallpaper == path then status("error", noctalia.tr("error.current")); return end
+  end
+  applying = true
+  status("deleting", noctalia.tr("status.deleting"))
+  local args = { "sh", noctalia.pluginDir() .. "/scripts/trash-image.sh", saveDirectory(), path }
+  for _, wallpaper in ipairs(active) do args[#args + 1] = wallpaper end
+  local token = generation
+  local accepted = noctalia.runAsync(args, function(result)
+    if token ~= generation then return end
+    applying = false
+    publish()
+    if result.exitCode == 0 then status("ready", noctalia.tr("status.deleted"))
+    else status("error", noctalia.tr("error.trash")) end
+  end, 10000)
+  if not accepted then applying = false; status("error", noctalia.tr("error.trash")) end
+end
+
+function onIpc(event, payload)
   if event == "refresh" then refresh()
   elseif event == "next" then move(1)
   elseif event == "previous" then move(-1)
-  elseif event == "apply" then apply()
+  elseif event == "download" then save(false)
+  elseif event == "apply" then save(true)
+  elseif event == "inspect" then publish()
+  elseif event == "trash" then trash(payload)
   end
 end
 
