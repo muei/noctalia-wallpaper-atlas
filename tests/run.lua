@@ -29,6 +29,9 @@ print("PASS: provider validation, dates, deduplication, URL restrictions")
 local state, files, http, downloads, applied = {}, {}, {}, {}, {}
 local customDirectory, activePath, trashRequest = "", nil, nil
 local processes = {}
+local directories, resolvedPaths = {}, {}
+local nativeReads, maxGuardArgs = 0, 0
+local failNativeRead = false
 local failHttpStart, failDownloadStart = false, false
 local env = setmetatable({}, { __index = _G })
 env.require = function(path) return assert(loadfile(path))() end
@@ -43,12 +46,34 @@ env.noctalia = {
   outputs = function() return { { name = "screen" } } end,
   wallpaperPath = function() return activePath end,
   pluginDir = function() return "/plugin" end,
-  runAsync = function(args, cb) processes[#processes + 1] = { args = args, cb = cb }; return true end,
+  runAsync = function(args, cb)
+    if args[1] == "realpath" then
+      maxGuardArgs = math.max(maxGuardArgs, #args)
+      local output = ""
+      for i = 5, #args do
+        local path = args[i]:gsub("/+$", "")
+        if path == "" then path = "/" end
+        output = output .. (resolvedPaths[path] or path) .. "\0"
+      end
+      cb({ exitCode = 0, stdout = output, stdoutTruncated = false })
+      return true
+    end
+    assert(args[1] == "sh" and args[2]:find("trash%-image"), "Only trash may use sh")
+    processes[#processes + 1] = { args = args, cb = cb }; return true
+  end,
   pluginDataDir = function() return "/cache/atlas" end,
   tr = function(key) return key end,
   log = function() end,
   state = { set = function(key, value) state[key] = value end },
-  fileInfo = function(path) return files[path] and { size = files[path], isDir = false } end,
+  listDir = function(path)
+    nativeReads = nativeReads + 1
+    if failNativeRead then return nil end
+    return directories[path]
+  end,
+  fileInfo = function(path)
+    if directories[path] then return { size = 0, isDir = true } end
+    return files[path] and { size = files[path], isDir = false }
+  end,
   removeFile = function(path) files[path] = nil; return true end,
   renameFile = function(from, to) files[to], files[from] = files[from], nil; return true end,
   setWallpaper = function(path) applied[#applied + 1] = path end,
@@ -216,11 +241,10 @@ print("PASS: panel settings button, saved-state rendering, confirmation/cancel a
 -- Local source uses a safe first-level directory scanner and never downloads.
 local localImage = "/pictures/my holiday.webp"
 files[localImage] = 100
+directories["/pictures"] = { "my holiday.webp" }
 env.onIpc("source", "local")
 assert(state.catalog.sourceId == "local" and #http == 0)
-local scan = processes[#processes]
-assert(scan.args[2]:find("list%-local"))
-scan.cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures\0image\0" .. localImage .. "\0", stdoutTruncated = false })
+assert(nativeReads > 0)
 assert(#state.catalog.items == 1 and state.catalog.items[1].title == "my holiday.webp")
 local localId = state.catalog.items[1].id
 assert(state.catalog.saved[localId] == localImage)
@@ -233,19 +257,17 @@ trashRequest = { id = localId, path = localImage }
 env.onIpc("trash", "trash")
 files[localImage] = nil
 processes[#processes].cb({ exitCode = 0 })
-processes[#processes].cb({ exitCode = 0, stdout = "", stdoutTruncated = false })
 assert(#state.catalog.items == 0)
-env.onIpc("refresh")
-processes[#processes].cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures\0folder\0/pictures/daily-wallpaper\0", stdoutTruncated = false })
-env.onIpc("select", state.catalog.items[1].id)
-assert(processes[#processes].args[4] == "/pictures/daily-wallpaper")
+directories["/pictures"] = { "daily-wallpaper" }
+directories["/pictures/daily-wallpaper"] = { "old.jpg" }
 local nestedImage = "/pictures/daily-wallpaper/old.jpg"
 files[nestedImage] = 100
-processes[#processes].cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures/daily-wallpaper\0image\0" .. nestedImage .. "\0", stdoutTruncated = false })
+env.onIpc("refresh")
+env.onIpc("select", state.catalog.items[1].id)
+assert(state.catalog.directory == "/pictures/daily-wallpaper")
 assert(state.catalog.canGoUp and state.catalog.saved[state.catalog.items[1].id] == nestedImage)
 env.onIpc("up")
-assert(processes[#processes].args[4] == "/pictures")
-processes[#processes].cb({ exitCode = 0, stdout = "root\0/pictures\0directory\0/pictures\0", stdoutTruncated = false })
+assert(state.catalog.directory == "/pictures")
 assert(not state.catalog.canGoUp)
 env.onIpc("source", "bing")
 resolveList()
@@ -279,3 +301,27 @@ while #downloads > 0 do
 end
 assert(completed == 6)
 print("PASS: full-grid thumbnail queue is bounded to three requests and drains all images")
+
+directories["/pictures"] = { "link.jpg", "escape", "notes.txt", "empty.png", "quote' and\nnewline.PNG", "..", "bad/name.jpg" }
+files["/pictures/link.jpg"] = 100
+files["/pictures/notes.txt"] = 100
+files["/pictures/empty.png"] = 0
+files["/pictures/quote' and\nnewline.PNG"] = 100
+directories["/pictures/escape"] = {}
+resolvedPaths["/pictures/link.jpg"] = "/outside/real.jpg"
+resolvedPaths["/pictures/escape"] = "/outside"
+env.onIpc("source", "local")
+assert(#state.catalog.items == 1 and state.catalog.items[1].title == "quote' and\nnewline.PNG")
+failNativeRead = true
+env.onIpc("refresh")
+assert(state.status.kind == "error" and #state.catalog.items == 1)
+failNativeRead = false
+directories["/pictures"] = {}
+for i = 1, 140 do
+  local name = "image" .. i .. ".jpg"
+  directories["/pictures"][i] = name
+  files["/pictures/" .. name] = 100
+end
+env.onIpc("refresh")
+assert(#state.catalog.items == 140 and maxGuardArgs <= 68)
+print("PASS: native directory enumeration, symlink guards, unusual names, failed scans and bounded path checks")

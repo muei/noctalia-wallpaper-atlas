@@ -133,36 +133,90 @@ local function acceptItems(nextItems, oldId)
   queuePreviews()
 end
 
+local imageExtensions = { jpg = true, jpeg = true, png = true, webp = true,
+  gif = true, bmp = true, avif = true, tif = true, tiff = true }
+
+local function nulPaths(value)
+  local paths = {}
+  for path in (value or ""):gmatch("([^%z]+)%z") do paths[#paths + 1] = path end
+  return paths
+end
+
+local function inside(rootPath, path)
+  return path == rootPath or path:sub(1, #rootPath + 1) == rootPath .. "/" or rootPath == "/"
+end
+
 local function scanLocal(token, oldId)
   local dir = saveDirectory()
   if not dir then listing = false; status("error", noctalia.tr("error.directory")); return end
-  local accepted = noctalia.runAsync({ "sh", noctalia.pluginDir() .. "/scripts/list-local.sh", dir, localDirectory or dir }, function(result)
-    if token ~= generation then return end
+  local function fail()
     listing = false
-    if result.exitCode ~= 0 or result.stdoutTruncated then
-      status("error", noctalia.tr("error.local")); return
-    end
-    local nextItems = {}
-    for kind, path in (result.stdout or ""):gmatch("([^%z]+)%z([^%z]+)%z") do
-      local name = path:match("([^/]+)$")
-      if kind == "root" then localRoot = path
-      elseif kind == "directory" then localDirectory = path
-      elseif kind == "folder" and name then
-        nextItems[#nextItems + 1] = { id = "folder:" .. path, source = "local", kind = "folder", title = name,
-          path = path, credit = "", date = "", link = "" }
-      elseif kind == "image" and name and validFile(path) then
-        nextItems[#nextItems + 1] = { id = "local:" .. name, source = "local", title = name,
-          path = path, credit = "", date = "", link = "" }
+    status("error", noctalia.tr("error.local"))
+  end
+  -- Native fileInfo follows symlinks and has no canonical-path field. Invoke
+  -- realpath directly (NOT sh) only as a containment/symlink guard. Directory
+  -- enumeration, image classification and sorting use Noctalia/Luau APIs.
+  local accepted = noctalia.runAsync({ "realpath", "-e", "-z", "--", dir, localDirectory or dir }, function(result)
+    if token ~= generation then return end
+    local roots = nulPaths(result.stdout)
+    if result.exitCode ~= 0 or result.stdoutTruncated or #roots ~= 2 or not inside(roots[1], roots[2]) then fail(); return end
+    local rootPath, directory = roots[1], roots[2]
+    local names = noctalia.listDir(directory)
+    if type(names) ~= "table" then fail(); return end
+    local candidates, nextItems = {}, {}
+    for _, name in ipairs(names) do
+      if type(name) == "string" and name ~= "." and name ~= ".." and not name:find("/", 1, true) then
+        candidates[#candidates + 1] = { name = name, path = directory:gsub("/+$", "") .. "/" .. name }
       end
     end
-    table.sort(nextItems, function(a, b)
-      if (a.kind == "folder") ~= (b.kind == "folder") then return a.kind == "folder" end
-      return a.title:lower() < b.title:lower()
-    end)
-    acceptItems(nextItems, oldId)
-    noctalia.log("Local catalog ready: " .. #items .. " images")
+    local offset = 1
+    local checkBatch
+    checkBatch = function()
+      if token ~= generation then return end
+      if offset > #candidates then
+        localRoot, localDirectory = rootPath, directory
+        listing = false
+        table.sort(nextItems, function(a, b)
+          if (a.kind == "folder") ~= (b.kind == "folder") then return a.kind == "folder" end
+          return a.title:lower() < b.title:lower()
+        end)
+        acceptItems(nextItems, oldId)
+        noctalia.log("Local catalog ready: " .. #items .. " entries (native scan)")
+        return
+      end
+      -- Bounded argv and callback work; unusual names are passed literally.
+      local batch, args = {}, { "realpath", "-m", "-z", "--" }
+      for i = offset, math.min(offset + 63, #candidates) do
+        batch[#batch + 1] = candidates[i]
+        args[#args + 1] = candidates[i].path
+      end
+      offset = offset + #batch
+      local queued = noctalia.runAsync(args, function(check)
+        if token ~= generation then return end
+        local resolved = nulPaths(check.stdout)
+        if check.exitCode ~= 0 or check.stdoutTruncated or #resolved ~= #batch then fail(); return end
+        for i, candidate in ipairs(batch) do
+          -- A different resolved name means a symlink: do not display or enter it.
+          if resolved[i] == candidate.path and inside(rootPath, resolved[i]) then
+            local info = noctalia.fileInfo(candidate.path)
+            local extension = candidate.name:match("%.([^%.]+)$")
+            if info and (info.isDir or (info.size > 0 and extension and imageExtensions[extension:lower()])) then
+              local folder = info.isDir
+              nextItems[#nextItems + 1] = {
+                id = (folder and "folder:" or "local:") .. candidate.path,
+                source = "local", kind = folder and "folder" or "image", title = candidate.name,
+                path = candidate.path, credit = "", date = "", link = "",
+              }
+            end
+          end
+        end
+        checkBatch()
+      end, 10000)
+      if not queued then fail() end
+    end
+    checkBatch()
   end, 10000)
-  if not accepted then listing = false; status("error", noctalia.tr("error.local")) end
+  if not accepted then fail() end
 end
 
 local function refresh()

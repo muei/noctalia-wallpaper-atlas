@@ -1,6 +1,6 @@
 id = "muei/wallpaper-atlas"
 name = "Wallpaper Atlas"
-version = "0.3.1"
+version = "0.3.2"
 plugin_api = 25
 author = "muei"
 license = "MIT"

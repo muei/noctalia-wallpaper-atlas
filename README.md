@@ -102,9 +102,17 @@ and sends fixed IPC actions. `widget.luau` only opens the browser.
 Future sources implement the same contract and are registered in the service;
 the panel does not depend on Bing response fields.
 
-Local uses a small POSIX-shell directory scanner through the native argv process
-API; NUL-delimited paths preserve spaces, quotes and newlines. No Python or Node
-service is needed. It scans the chosen directory, not the entire filesystem.
+Local directory enumeration and file classification use Noctalia's native
+`listDir()` / `fileInfo()` APIs and Luau sorting, not a shell scanner. Those
+APIs follow symlinks and do not expose canonical paths, so a direct argv
+`realpath` call validates the directory boundary and skips symlink entries.
+Path checks are batched (64 entries maximum); NUL-delimited results preserve
+spaces, quotes and newlines. No shell parsing is used for browsing.
+
+The only remaining shell helper is `scripts/trash-image.sh`: it rechecks real
+paths, refuses symlink/current-wallpaper targets and calls `gio trash`, never
+`rm`. No Python or Node service is needed. Local browsing stays within the
+configured save-directory tree rather than scanning the whole filesystem.
 
 The source intentionally uses the Lua-compatible subset of Luau, so offline
 tests run with Lua 5.5 and mocked Noctalia APIs. They cover URL validation,
