@@ -32,7 +32,7 @@ id = "browser"
 entry = "panel.luau"
 width = 620
 height = 580
-placement = "attached"
+placement = "floating"
 open_near_click = true
 
 [[widget]]
