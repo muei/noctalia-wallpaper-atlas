@@ -1,5 +1,9 @@
 {
   "settings.source": "壁纸来源",
+  "settings.daily_enabled": "每天自动应用 Bing 壁纸",
+  "settings.daily_hint": "默认开启，启动时和每 10 分钟检查一次，本地日期每天最多应用一次；不受本地/Bing 浏览视图影响。",
+  "daily.checking": "正在检查 Bing 每日图片…",
+  "daily.done": "今日壁纸检查已完成。",
   "source.bing": "Bing",
   "source.local": "本地",
   "panel.filter": "筛选图片…",

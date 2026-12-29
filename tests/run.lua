@@ -64,7 +64,7 @@ env.noctalia = {
   pluginDataDir = function() return "/cache/atlas" end,
   tr = function(key) return key end,
   log = function() end,
-  state = { set = function(key, value) state[key] = value end },
+  state = { set = function(key, value) state[key] = value end, watch = function() end },
   listDir = function(path)
     nativeReads = nativeReads + 1
     if failNativeRead then return nil end

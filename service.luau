@@ -416,5 +416,6 @@ end
 
 noctalia.setUpdateInterval(3600000)
 function update() end -- Manual refresh only; no timed wallpaper changes.
+noctalia.state.watch("daily", function() publish() end)
 publish()
 if root or sourceId == "local" then refresh() else status("error", noctalia.tr("error.cache")) end

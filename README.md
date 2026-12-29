@@ -10,6 +10,16 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
 ## Behavior
 
 - **Refresh list** requests recent metadata and the selected thumbnail only.
+- **Daily Bing wallpaper is enabled by default.** A separate service checks at
+  startup and every 10 minutes and applies the latest Bing image at most once
+  per local calendar day. It does not change the browser's source or selection.
+  Turn it off in the plugin's native settings to use manual wallpaper changes only.
+  The first enabled run may download and apply immediately.
+- A persistent `daily.json` marker in `pluginDataDir` prevents repeated automatic
+  changes after restarts. If Bing still returns the previous image, no reapply
+  occurs; it retries later for a newly published image. Network/download failures
+  retain the current wallpaper and retry no more often than every 30 minutes.
+  The daily service reuses saved originals and respects the save-directory setting.
 - A native toolbar, filter input, Local/Bing source buttons, scrolling three-column
   thumbnail grid and fixed selection footer follow Noctalia's Wallpaper/Wallhaven
   design. Selected thumbnails have a primary-color border. Click only selects;
@@ -37,10 +47,13 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
   image first. Local images need not have a plugin-generated
   filename. Successful local deletion rescans the list; failures keep the image
   listed and display the native error.
-- There is no automatic rotation, no change on startup, and no infinite random
-  Bing feed. Bing may ignore the requested market and return regional results.
+- There is no infinite random Bing feed. Bing may ignore the requested market
+  and return regional results. Daily automation always uses Bing; Local remains
+  a manual browser. Do not simultaneously enable another automatic wallpaper
+  plugin or Noctalia's built-in rotation if you want one automatic owner.
 - English and Chinese UI. The panel's gear opens Noctalia's native plugin
-  settings: source, `market` (default `en-US`), and `save_directory`.
+  settings: source, `market` (default `en-US`), `save_directory`, and
+  `daily_enabled` (default `true`).
 - Leave `save_directory` empty to follow `noctalia.wallpaperDirectory()`; use
   an absolute or `~/` path to override it. If neither is configured, downloading
   reports an error rather than silently choosing a directory. The resolved
@@ -48,7 +61,7 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
   Wallpaper configuration separately if you want the built-in picker to scan it.
 - Previews live in Noctalia's per-plugin `pluginDataDir`; saved originals go
   directly into the chosen wallpaper directory. Cache pruning and persistent
-  offline catalogs are not implemented in v0.4. Existing v0.1 originals in the
+  offline catalogs are not implemented in v0.5. Existing v0.1 originals in the
   private cache are left untouched and are not automatically migrated.
 - TLS verification stays enabled; no credentials or external downloader needed.
   Downloaded originals use a `.part` path and are renamed before applying.
@@ -58,6 +71,7 @@ Requires Noctalia plugin API 25 or later, `xdg-open` for source links, and
 ```sh
 noctalia plugins lint .
 lua tests/run.lua
+lua tests/daily.lua
 ```
 
 Use the official local data-directory drop-in for a single-plugin checkout:
@@ -96,7 +110,8 @@ modify your Noctalia config, install itself, or replace built-in Wallpaper.
 
 `providers/bing.luau` implements pure URL construction and response mapping to
 `{id, source, title, credit, date, link, thumbnailUrl, imageUrl, fallbackUrl}`.
-`service.luau` owns asynchronous I/O and shared state. `panel.luau` observes state
+`service.luau` owns browser I/O and shared state. `daily.luau` owns the independent
+daily schedule and durable last-applied marker. `panel.luau` observes state
 and sends fixed IPC actions. `widget.luau` only opens the browser.
 
 Future sources implement the same contract and are registered in the service;

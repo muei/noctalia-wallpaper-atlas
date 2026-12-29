@@ -1,5 +1,9 @@
 {
   "settings.source": "Wallpaper source",
+  "settings.daily_enabled": "Automatically apply Bing's daily wallpaper",
+  "settings.daily_hint": "Enabled by default. Checks on startup and every 10 minutes; applies at most once per local day. Independent of Local/Bing browsing.",
+  "daily.checking": "Checking Bing's daily image…",
+  "daily.done": "Daily wallpaper checked for today.",
   "source.bing": "Bing",
   "source.local": "Local",
   "panel.filter": "Filter images…",

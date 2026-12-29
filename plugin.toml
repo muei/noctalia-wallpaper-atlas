@@ -1,6 +1,6 @@
 id = "muei/wallpaper-atlas"
 name = "Wallpaper Atlas"
-version = "0.4.0"
+version = "0.5.0"
 plugin_api = 25
 author = "muei"
 license = "MIT"
@@ -33,9 +33,20 @@ label_key = "settings.save_directory"
 description_key = "settings.save_directory_hint"
 default = ""
 
+[[setting]]
+key = "daily_enabled"
+type = "bool"
+label_key = "settings.daily_enabled"
+description_key = "settings.daily_hint"
+default = true
+
 [[service]]
 id = "service"
 entry = "service.luau"
+
+[[service]]
+id = "daily"
+entry = "daily.luau"
 
 [[panel]]
 id = "browser"
