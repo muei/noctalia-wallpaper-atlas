@@ -1,3 +1,4 @@
+--!nonstrict
 -- Official-style toolbar + source tabs + thumbnail grid + fixed selection footer.
 local filter = ""
 local pendingDelete

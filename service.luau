@@ -1,4 +1,5 @@
--- Only this entry owns networking, files, selection and wallpaper changes.
+--!nonstrict
+-- Own browser networking, files, selection and explicit wallpaper operations.
 local bing = require("./providers/bing.luau")
 local providers = { bing = bing }
 local provider = providers[noctalia.getConfig("source")] or bing

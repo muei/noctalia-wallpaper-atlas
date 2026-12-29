@@ -1,3 +1,4 @@
+--!nonstrict
 -- Provider contract: listUrl(market), parse(decodedJson) -> items or nil,error.
 -- Pure transforms: no filesystem, networking, shell commands, or UI.
 local M = { id = "bing", label = "Bing" }

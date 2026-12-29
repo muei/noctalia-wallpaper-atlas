@@ -1,3 +1,4 @@
+--!nonstrict
 -- Daily Bing rotation is independent of the browser's view/selection/refresh.
 local bing = require("./providers/bing.luau")
 local root = noctalia.pluginDataDir()

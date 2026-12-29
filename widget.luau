@@ -1,3 +1,4 @@
+--!nonstrict
 local function render()
   barWidget.setGlyph("photo")
   barWidget.setText("")
